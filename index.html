@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Probe Router in One Picture</title>
+<meta name="claude:search" content="Interactive one-picture explainer of a query join-order router. A colored map with alpha on one axis and theta on the other shows which solver (DP, GEQO, MCTS or default) is picked. Drag the dot or use sliders. Similar to a decision-region plot.">
+<style>
+:root{--bg:#f8fafc;--card:#fff;--text:#0f172a;--mute:#64748b;--line:#e2e8f0;--dp:#60a5fa;--geqo:#4ade80;--mcts:#fbbf24;--def:#cbd5e1;--accent:#0891b2;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#020617;--card:#0f172a;--text:#e2e8f0;--mute:#94a3b8;--line:#1e293b;--dp:#1d4ed8;--geqo:#15803d;--mcts:#b45309;--def:#334155;--accent:#22d3ee}}
+:root[data-theme="dark"]{--bg:#020617;--card:#0f172a;--text:#e2e8f0;--mute:#94a3b8;--line:#1e293b;--dp:#1d4ed8;--geqo:#15803d;--mcts:#b45309;--def:#334155;--accent:#22d3ee}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,sans-serif}
+main{max-width:760px;margin:0 auto;padding:24px 16px}
+h1{font-size:1.5rem;margin:0 0 6px}p{color:var(--mute);margin:0 0 14px;font-size:.92rem;line-height:1.5}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:16px}
+.map{position:relative;display:grid;grid-template-columns:repeat(40,1fr);aspect-ratio:2/1;border-radius:8px;overflow:hidden;cursor:crosshair;touch-action:none}
+.map i{display:block}
+.dot{position:absolute;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:#fff;border:4px solid #0f172a;box-shadow:0 0 0 3px #fff;pointer-events:none}
+.axis{display:flex;justify-content:space-between;font-size:.78rem;color:var(--mute);margin-top:6px}
+.ylab{font-size:.78rem;color:var(--mute);margin-bottom:6px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:.82rem;margin-top:12px}
+.legend span::before{content:"";display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px;background:var(--c)}
+.ctl{display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin-top:14px;font-size:.9rem}
+button{background:var(--accent);color:#fff;border:0;border-radius:10px;padding:9px 16px;font-size:.9rem;cursor:pointer}
+#answer{font-size:1.4rem;font-weight:700;margin-bottom:4px}
+</style>
+</head>
+<body>
+<main>
+<h1>The router in one picture</h1>
+<p>The probe turns every query into two numbers. <b>α</b> says how rare good plans are. <b>θ</b> says how unpredictable crossover is. The router then picks a solver based on where that point lands. Drag the dot.</p>
+
+<div class="card">
+  <div class="ylab">↑ θ (crossover surprise)</div>
+  <div class="map" id="map"><div class="dot" id="dot"></div></div>
+  <div class="axis"><span>α small: many good plans</span><span>α large: good plans are rare →</span></div>
+  <div class="legend">
+    <span style="--c:var(--dp)">DP (exact)</span>
+    <span style="--c:var(--geqo)">GEQO (genetic)</span>
+    <span style="--c:var(--mcts)">MCTS (tree search)</span>
+    <span style="--c:var(--def)">Default</span>
+  </div>
+  <div class="ctl">
+    <label>Tables n: <b id="nv">8</b> <input id="n" type="range" min="4" max="16" value="8"></label>
+    <button id="rnd">Random query</button>
+  </div>
+</div>
+
+<div class="card">
+  <div id="answer"></div>
+  <p id="why" style="margin:0"></p>
+  <p style="margin:10px 0 0;font-size:.8rem">Simplified for intuition. The real Go router maps (n, log(1+α), θ) to a trained k-means cluster and uses that cluster's winning solver, falling back to the default when no solver clearly wins. Note that large n shifts the blue DP zone: try n ≥ 11.</p>
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const AMAX=4,TMAX=2,COLS=40,ROWS=20;
+let a=0.6,t=0.4;
+function pick(n,a,t){
+  if(n>=11&&a>2)return['DP','dp','Many tables and good plans are rare. A guided search would likely miss them, so run the exact solver.'];
+  if(t>1)return['MCTS','mcts','Crossover is unpredictable (high θ), so the genetic solver would struggle. Tree search fits better.'];
+  if(a<1)return['GEQO','geqo','Good plans are close together (small α) and crossover is predictable (low θ). The genetic solver should find one quickly.'];
+  return['Default','def','Mixed signals. No solver clearly wins here, so the router keeps the default.'];
+}
+function paint(){
+  const n=+$('n').value,m=$('map');
+  m.querySelectorAll('i').forEach(e=>e.remove());
+  const f=document.createDocumentFragment();
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
+    const i=document.createElement('i');
+    i.style.background=`var(--${pick(n,(c+.5)/COLS*AMAX,(1-(r+.5)/ROWS)*TMAX)[1]})`;
+    f.appendChild(i);
+  }
+  m.prepend(f);
+  update();
+}
+function update(){
+  const n=+$('n').value,[name,k,why]=pick(n,a,t);
+  $('dot').style.left=(a/AMAX*100)+'%';
+  $('dot').style.top=((1-t/TMAX)*100)+'%';
+  $('answer').textContent=`${name}   (α = ${a.toFixed(2)}, θ = ${t.toFixed(2)}, n = ${n})`;
+  $('answer').style.color=`var(--${k==='def'?'mute':k})`;
+  $('why').textContent=why;
+  $('nv').textContent=n;
+}
+function move(e){
+  const r=$('map').getBoundingClientRect();
+  a=Math.min(AMAX,Math.max(0,(e.clientX-r.left)/r.width*AMAX));
+  t=Math.min(TMAX,Math.max(0,(1-(e.clientY-r.top)/r.height)*TMAX));
+  update();
+}
+let down=false;
+$('map').addEventListener('pointerdown',e=>{down=true;$('map').setPointerCapture(e.pointerId);move(e)});
+$('map').addEventListener('pointermove',e=>{if(down)move(e)});
+$('map').addEventListener('pointerup',()=>down=false);
+$('n').oninput=paint;
+$('rnd').onclick=()=>{a=Math.random()*AMAX;t=Math.random()*TMAX;$('n').value=4+Math.floor(Math.random()*13);paint()};
+paint();
+</script>
+</body>
+</html>
